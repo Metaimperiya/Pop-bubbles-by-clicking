@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Пузырьковая игра</title>
+    <link href="https://fonts.googleapis.com/css2?family=Honk&display=swap" rel="stylesheet" />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body, html {
+            height: 100%;
+            width: 100vw;
+            overflow: hidden;
+            position: relative;
+            background-color: deepskyblue;
+            color: white;
+            user-select: none;
+        }
+
+        #counter {
+            position: fixed;
+            top: 10px;
+            right: 20px;
+            font-size: 4rem;
+            font-family: 'Honk', cursive;
+            color: #fff;
+            z-index: 100;
+            text-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+
+        #bubble-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+
+        .bubble {
+            position: absolute;
+            width: var(--size);
+            height: var(--size);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            cursor: pointer;
+            background: radial-gradient(circle at top right, transparent 55%, rgba(255, 255, 255, 0.4) 99%),
+                        radial-gradient(circle at top right, rgba(93, 63, 211, 0.95), transparent 55%),
+                        radial-gradient(circle at bottom left, rgba(50, 255, 50, 0.95), transparent 55%),
+                        radial-gradient(circle at top left, rgba(255, 105, 180, 0.65), transparent 55%),
+                        radial-gradient(circle at center, rgba(255, 255, 255, 0.65) 5%, transparent 99%),
+                        radial-gradient(circle at 35% var(--vert, 50%), rgba(255, 255, 255, 1) 1%, transparent 25%);
+            box-shadow: 10px 10px 15px rgba(0, 0, 0, 0.2);
+            will-change: transform, left, top;
+            transition: transform 0.1s ease;
+        }
+
+        .bubble:hover {
+            transform: scale(1.08);
+            filter: brightness(1.15);
+        }
+
+        .bubble:active {
+            transform: scale(0.9);
+        }
+
+        #win-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 4rem;
+            font-family: 'Honk', cursive;
+            color: #fff;
+            text-shadow: 0 0 30px rgba(255, 215, 0, 0.8);
+            animation: winPulse 0.5s ease-in-out infinite alternate;
+            z-index: 50;
+            text-align: center;
+        }
+
+        #win-message span {
+            font-size: 2rem;
+            display: block;
+            color: #ffd700;
+        }
+
+        @keyframes winPulse {
+            0% { transform: translate(-50%, -50%) scale(0.95); }
+            100% { transform: translate(-50%, -50%) scale(1.05); }
+        }
+
+        @media (max-width: 768px) {
+            #counter {
+                font-size: 2.5rem;
+                top: 10px;
+                right: 10px;
+            }
+            #win-message {
+                font-size: 2.5rem;
+            }
+            .bubble {
+                border-width: 0.5px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="counter">0</div>
+    <div id="bubble-container"></div>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", function() {
+            const container = document.getElementById('bubble-container');
+            const counterDisplay = document.getElementById('counter');
+            let count = 0;
+            let activeBubbles = [];
+            let globalAnimationId = null;
+
+            function createBubbles() {
+                container.innerHTML = '';
+                if (globalAnimationId) cancelAnimationFrame(globalAnimationId);
+                activeBubbles = [];
+
+                for (let i = 0; i < 20; i++) {
+                    const sz = Math.floor(Math.random() * 85) + 35; // Размер от 35 до 120
+                    let x = Math.floor(Math.random() * (window.innerWidth - sz));
+                    let y = Math.floor(Math.random() * (window.innerHeight - sz));
+
+                    let attempts = 0;
+                    while (isOverlapping(x, y, sz) && attempts < 50) {
+                        x = Math.floor(Math.random() * (window.innerWidth - sz));
+                        y = Math.floor(Math.random() * (window.innerHeight - sz));
+                        attempts++;
+                    }
+
+                    const bubble = document.createElement('div');
+                    bubble.classList.add('bubble');
+                    bubble.style.width = `${sz}px`;
+                    bubble.style.height = `${sz}px`;
+                    bubble.style.left = `${x}px`;
+                    bubble.style.top = `${y}px`;
+                    bubble.style.setProperty('--vert', '50%');
+
+                    container.appendChild(bubble);
+
+                    // Сохраняем физическую модель пузыря
+                    const bubbleData = {
+                        el: bubble,
+                        x: x,
+                        y: y,
+                        sz: sz,
+                        xDir: Math.random() < 0.5 ? -1 : 1,
+                        yDir: -1,
+                        speedX: 0.25 + Math.random() * 0.3,
+                        speedY: 1.5 + Math.random() * 1.5
+                    };
+
+                    // Обработка клика
+                    bubble.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        bubble.remove();
+
+                        // Удаляем из списка активных
+                        activeBubbles = activeBubbles.filter(b => b.el !== bubble);
+
+                        // Начисление очков (маленькие дают больше)
+                        count += (sz < 60) ? 10 : 1;
+                        counterDisplay.textContent = count;
+
+                        if (activeBubbles.length === 0) {
+                            showWinMessage();
+                        }
+                    });
+
+                    activeBubbles.push(bubbleData);
+                }
+
+                // Единый цикл анимации для всех пузырей
+                function render() {
+                    activeBubbles.forEach(b => {
+                        b.x += b.xDir * b.speedX;
+                        b.y += b.yDir * b.speedY;
+
+                        // Отскок от левой и правой стенок
+                        if (b.x <= 0 || b.x + b.sz >= window.innerWidth) {
+                            b.xDir *= -1;
+                            b.x = Math.max(0, Math.min(b.x, window.innerWidth - b.sz));
+                        }
+
+                        // Вылет за верхний край экрана — спавн снизу
+                        if (b.y <= -b.sz) {
+                            b.y = window.innerHeight;
+                            b.x = Math.random() * (window.innerWidth - b.sz);
+                        }
+
+                        // Обновляем координаты DOM
+                        b.el.style.left = `${b.x}px`;
+                        b.el.style.top = `${b.y}px`;
+
+                        // Расчет блика по высоте
+                        let percentage = Math.max(10, Math.min(90, 90 - (b.y / 10)));
+                        b.el.style.setProperty('--vert', `${percentage}%`);
+                    });
+
+                    if (activeBubbles.length > 0) {
+                        globalAnimationId = requestAnimationFrame(render);
+                    }
+                }
+
+                render();
+            }
+
+            function isOverlapping(x, y, sz) {
+                return activeBubbles.some(b => {
+                    return x < b.x + b.sz &&
+                           x + sz > b.x &&
+                           y < b.y + b.sz &&
+                           y + sz > b.y;
+                });
+            }
+
+            function showWinMessage() {
+                let timer = 8;
+                const winDiv = document.createElement('div');
+                winDiv.id = 'win-message';
+                winDiv.innerHTML = `🎉 You did it!<span>🔄 ${timer}s</span>`;
+                container.appendChild(winDiv);
+
+                const countdown = setInterval(() => {
+                    timer--;
+                    const span = winDiv.querySelector('span');
+                    if (span) span.textContent = `🔄 ${timer}s`;
+                    if (timer <= 0) {
+                        clearInterval(countdown);
+                        winDiv.remove();
+                        count = 0;
+                        counterDisplay.textContent = count;
+                        createBubbles();
+                    }
+                }, 1000);
+            }
+
+            // Адаптив при изменении размера окна
+            window.addEventListener('resize', () => {
+                activeBubbles.forEach(b => {
+                    if (b.x + b.sz > window.innerWidth) {
+                        b.x = window.innerWidth - b.sz;
+                    }
+                    if (b.y + b.sz > window.innerHeight) {
+                        b.y = window.innerHeight - b.sz;
+                    }
+                });
+            });
+
+            createBubbles();
+        });
+    </script>
+</body>
+</html>
